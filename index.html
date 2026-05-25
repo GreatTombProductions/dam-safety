@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dam Safety Near You</title>
+    <meta name="description" content="Enter an address and see nearby dams with hazard potential and condition ratings. 92,000+ dams from the National Inventory of Dams (USACE).">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f0f0f;
+            color: #e0e0e0;
+            min-height: 100vh;
+            line-height: 1.5;
+        }
+        .container { max-width: 900px; margin: 0 auto; padding: 20px; }
+
+        header { text-align: center; padding: 40px 20px 30px; }
+        h1 { font-size: 2rem; color: #42a5f5; margin-bottom: 8px; }
+        .subtitle { color: #888; font-size: 0.95rem; max-width: 640px; margin: 0 auto; }
+
+        .search-section { margin: 20px 0 30px; }
+        .search-row { display: flex; gap: 10px; margin-bottom: 8px; }
+        .search-input {
+            flex: 1;
+            padding: 14px 18px;
+            font-size: 1.1rem;
+            border: 2px solid #333;
+            border-radius: 8px;
+            background: #1a1a1a;
+            color: #e0e0e0;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .search-input:focus { border-color: #42a5f5; }
+        .search-btn {
+            padding: 14px 24px;
+            font-size: 1rem;
+            font-weight: 600;
+            background: #42a5f5;
+            color: #0f0f0f;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .search-btn:hover { background: #64b5f6; }
+        .search-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .search-hint { color: #666; font-size: 0.8rem; margin-top: 6px; }
+        .search-error { color: #ff5252; font-size: 0.85rem; margin-top: 6px; display: none; }
+
+        .radius-selector {
+            display: flex; gap: 8px; align-items: center; margin-top: 10px;
+        }
+        .radius-selector label { color: #888; font-size: 0.85rem; }
+        .radius-btn {
+            padding: 4px 12px;
+            font-size: 0.85rem;
+            background: #1a1a1a;
+            color: #888;
+            border: 1px solid #333;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .radius-btn.active { background: #42a5f5; color: #0f0f0f; border-color: #42a5f5; font-weight: 600; }
+
+        .stats-bar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 12px;
+            margin: 20px 0 30px;
+            padding: 16px;
+            background: #1a1a1a;
+            border-radius: 8px;
+            border: 1px solid #252525;
+        }
+        .stat-item { text-align: center; }
+        .stat-value { font-size: 1.3rem; font-weight: 700; color: #42a5f5; }
+        .stat-label { font-size: 0.75rem; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+
+        .loading { text-align: center; padding: 40px; color: #666; display: none; }
+        .loading.active { display: block; }
+        .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid #333; border-top-color: #42a5f5; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 8px; vertical-align: middle; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .results { margin: 20px 0; }
+        .results-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+        .result-count { color: #888; font-size: 0.85rem; }
+        .results-summary { font-size: 0.85rem; color: #ff9800; font-weight: 600; }
+
+        .dam-card {
+            background: #1a1a1a;
+            border: 1px solid #252525;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 10px;
+            cursor: pointer;
+            transition: border-color 0.2s;
+        }
+        .dam-card:hover { border-color: #42a5f5; }
+        .dam-card.hazard-high { border-left: 4px solid #ff5252; }
+        .dam-card.hazard-sig { border-left: 4px solid #ff9800; }
+        .dam-card.hazard-low { border-left: 4px solid #66bb6a; }
+        .dam-card.hazard-unk { border-left: 4px solid #555; }
+
+        .dam-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; gap: 12px; }
+        .dam-name { font-size: 1rem; font-weight: 600; color: #e0e0e0; }
+        .dam-distance { font-size: 0.85rem; color: #888; white-space: nowrap; }
+
+        .dam-meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.85rem; color: #888; }
+        .dam-meta span { white-space: nowrap; }
+
+        .badge {
+            display: inline-block;
+            padding: 1px 8px;
+            border-radius: 3px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        .badge-danger { background: #ff5252; color: #fff; }
+        .badge-warning { background: #ff9800; color: #0f0f0f; }
+        .badge-ok { background: #66bb6a; color: #0f0f0f; }
+        .badge-neutral { background: #444; color: #ccc; }
+        .badge-condition-poor { background: #ff5252; color: #fff; }
+        .badge-condition-unsat { background: #d32f2f; color: #fff; }
+        .badge-condition-fair { background: #ff9800; color: #0f0f0f; }
+        .badge-condition-sat { background: #66bb6a; color: #0f0f0f; }
+
+        .dam-detail {
+            display: none;
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid #252525;
+        }
+        .dam-card.expanded .dam-detail { display: block; }
+
+        .detail-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px 24px;
+        }
+        @media (max-width: 600px) {
+            .detail-grid { grid-template-columns: 1fr; }
+        }
+        .detail-row { display: flex; justify-content: space-between; gap: 8px; }
+        .detail-label { color: #666; font-size: 0.82rem; }
+        .detail-value { color: #ccc; font-size: 0.82rem; font-weight: 500; text-align: right; }
+
+        .danger-val { color: #ff5252; font-weight: 600; }
+        .warning-val { color: #ff9800; font-weight: 600; }
+        .ok-val { color: #66bb6a; }
+
+        .load-more-btn {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            margin-top: 10px;
+            font-size: 0.9rem;
+            background: #1a1a1a;
+            color: #42a5f5;
+            border: 1px solid #333;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .load-more-btn:hover { border-color: #42a5f5; }
+
+        .explainer {
+            margin: 40px 0 20px;
+            padding: 20px;
+            background: #1a1a1a;
+            border: 1px solid #252525;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            color: #999;
+        }
+        .explainer h2 { color: #42a5f5; font-size: 1.1rem; margin-bottom: 10px; }
+        .explainer h3 { color: #ccc; font-size: 0.95rem; margin: 14px 0 6px; }
+        .explainer p { margin-bottom: 8px; }
+        .explainer ul { margin: 4px 0 8px 20px; }
+        .explainer a { color: #42a5f5; }
+
+        .nat-stats {
+            display: none;
+            margin-top: 30px;
+        }
+        .nat-stats.visible { display: block; }
+
+        footer { text-align: center; padding: 40px 20px; color: #555; font-size: 0.75rem; }
+        footer a { color: #42a5f5; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>Dam Safety Near You</h1>
+        <p class="subtitle">Enter an address to find nearby dams with hazard potential and condition ratings. 92,000+ dams from the National Inventory of Dams.</p>
+    </header>
+
+    <div class="search-section">
+        <div class="search-row">
+            <input type="text" class="search-input" id="addressInput" placeholder="Enter an address (e.g., 123 Main St, Springfield, IL)" autocomplete="off">
+            <button class="search-btn" id="searchBtn" onclick="doSearch()">Search</button>
+        </div>
+        <div class="radius-selector">
+            <label>Radius:</label>
+            <button class="radius-btn" data-miles="5" onclick="setRadius(5)">5 mi</button>
+            <button class="radius-btn active" data-miles="10" onclick="setRadius(10)">10 mi</button>
+            <button class="radius-btn" data-miles="25" onclick="setRadius(25)">25 mi</button>
+            <button class="radius-btn" data-miles="50" onclick="setRadius(50)">50 mi</button>
+        </div>
+        <div class="search-hint">Uses OpenStreetMap geocoding. Try a street address, city, or zip code.</div>
+        <div class="search-error" id="searchError"></div>
+    </div>
+
+    <div class="loading" id="loading">
+        <span class="spinner"></span> Loading dam data...
+    </div>
+
+    <div id="results"></div>
+
+    <div class="nat-stats" id="natStats"></div>
+
+    <div class="explainer">
+        <h2>Understanding Dam Safety Ratings</h2>
+        <h3>Hazard Potential Classification</h3>
+        <p>Hazard potential does NOT mean the dam is likely to fail. It means: <strong>if the dam did fail, what would happen?</strong></p>
+        <ul>
+            <li><strong style="color:#ff5252">High</strong> &mdash; Failure would probably cause loss of human life</li>
+            <li><strong style="color:#ff9800">Significant</strong> &mdash; No probable loss of life, but significant economic loss, environmental damage, or disruption</li>
+            <li><strong style="color:#66bb6a">Low</strong> &mdash; No probable loss of life and low economic/environmental losses</li>
+        </ul>
+
+        <h3>Condition Assessment</h3>
+        <p>How the dam is actually performing, based on inspections:</p>
+        <ul>
+            <li><strong style="color:#66bb6a">Satisfactory</strong> &mdash; No existing or potential dam safety deficiencies</li>
+            <li><strong style="color:#ff9800">Fair</strong> &mdash; No existing dam safety deficiencies, but potential deficiencies exist that require further analysis</li>
+            <li><strong style="color:#ff5252">Poor</strong> &mdash; Dam safety deficiency exists requiring remediation; dam considered operable</li>
+            <li><strong style="color:#d32f2f">Unsatisfactory</strong> &mdash; Dam safety deficiency recognized and remediation required; dam considered inoperable or inadequate</li>
+            <li><strong>Not Rated</strong> &mdash; Not enough information available</li>
+        </ul>
+
+        <h3>What to do with this information</h3>
+        <p>A high-hazard dam in poor or unsatisfactory condition is a dam where: (1) failure would likely cause loss of life, AND (2) inspectors have found safety deficiencies. Nationwide, there are over 2,600 dams in this category.</p>
+        <p>If you find a dam like this near you, consider:</p>
+        <ul>
+            <li>Checking whether your community has an Emergency Action Plan (EAP) for the dam</li>
+            <li>Learning your evacuation route if one exists</li>
+            <li>Contacting your state dam safety program for more information</li>
+            <li>Asking your local emergency management office about dam failure scenarios</li>
+        </ul>
+
+        <h3>About this data</h3>
+        <p>Source: <a href="https://nid.sec.usace.army.mil" target="_blank">National Inventory of Dams</a> (USACE). Includes dams meeting federal size criteria (25+ feet high or 50+ acre-feet storage). Not all dams are included &mdash; small farm ponds and other minor impoundments may not appear. Condition assessments are not available for all dams.</p>
+    </div>
+
+    <footer>
+        Data: <a href="https://nid.sec.usace.army.mil" target="_blank">National Inventory of Dams</a> (USACE, 2026) &bull; Geocoding: OpenStreetMap/Nominatim
+        <br>This tool is provided for informational purposes only. No warranty of accuracy or completeness.
+    </footer>
+</div>
+
+<script>
+const MILES_TO_DEG = 1/69.0;
+const DEG_TO_RAD = Math.PI / 180;
+const EARTH_RADIUS_MI = 3958.8;
+
+const HAZARD_LABELS = {'H':'High','S':'Significant','L':'Low','U':'Undetermined'};
+const CONDITION_LABELS = {'S':'Satisfactory','F':'Fair','P':'Poor','U':'Unsatisfactory','N':'Not Rated'};
+
+let damData = null;
+let meta = null;
+let radiusMiles = 10;
+let currentResults = [];
+let displayCount = 50;
+let detailCache = {};
+
+// Index format: [lat, lon, nid_id, name, hazard, condition, height, storage, state]
+const I_LAT=0, I_LON=1, I_ID=2, I_NAME=3, I_HAZ=4, I_COND=5, I_HT=6, I_STOR=7, I_STATE=8;
+
+function haversine(lat1, lon1, lat2, lon2) {
+    const dLat = (lat2-lat1)*DEG_TO_RAD, dLon = (lon2-lon1)*DEG_TO_RAD;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1*DEG_TO_RAD)*Math.cos(lat2*DEG_TO_RAD)*Math.sin(dLon/2)**2;
+    return 2*EARTH_RADIUS_MI*Math.asin(Math.sqrt(a));
+}
+
+function setRadius(mi) {
+    radiusMiles = mi;
+    document.querySelectorAll('.radius-btn').forEach(b => {
+        b.classList.toggle('active', parseInt(b.dataset.miles) === mi);
+    });
+    if (currentResults.length > 0) {
+        doSearch();
+    }
+}
+
+async function loadData() {
+    const loader = document.getElementById('loading');
+    loader.classList.add('active');
+    try {
+        const [damsResp, metaResp] = await Promise.all([
+            fetch('data/dams.json'),
+            fetch('data/meta.json')
+        ]);
+        damData = await damsResp.json();
+        meta = await metaResp.json();
+        loader.classList.remove('active');
+        showNationalStats();
+    } catch(e) {
+        loader.innerHTML = 'Failed to load dam data. Please try again.';
+    }
+}
+
+function showNationalStats() {
+    if (!meta) return;
+    const el = document.getElementById('natStats');
+    el.classList.add('visible');
+    el.innerHTML = `
+        <div class="stats-bar">
+            <div class="stat-item">
+                <div class="stat-value">${meta.geocoded_dams.toLocaleString()}</div>
+                <div class="stat-label">Dams Tracked</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" style="color:#ff5252">${meta.high_hazard_total.toLocaleString()}</div>
+                <div class="stat-label">High Hazard</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" style="color:#ff5252">${(meta.high_hazard_poor + meta.high_hazard_unsatisfactory).toLocaleString()}</div>
+                <div class="stat-label">High Hazard + Deficient</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">${Object.keys(meta.by_state).length}</div>
+                <div class="stat-label">States</div>
+            </div>
+        </div>`;
+}
+
+async function geocode(address) {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}&limit=1&countrycodes=us`;
+    const resp = await fetch(url, { headers: { 'User-Agent': 'DamSafetyNearYou/1.0' } });
+    const data = await resp.json();
+    if (!data.length) throw new Error('Address not found');
+    return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon), display: data[0].display_name };
+}
+
+async function doSearch() {
+    const input = document.getElementById('addressInput').value.trim();
+    if (!input) return;
+
+    const btn = document.getElementById('searchBtn');
+    const errEl = document.getElementById('searchError');
+    btn.disabled = true;
+    errEl.style.display = 'none';
+
+    if (!damData) {
+        await loadData();
+    }
+
+    try {
+        const loc = await geocode(input);
+        const results = findNearby(loc.lat, loc.lon, radiusMiles);
+        currentResults = results;
+        displayCount = 50;
+        renderResults(results, loc);
+    } catch(e) {
+        errEl.textContent = e.message || 'Search failed. Try a different address.';
+        errEl.style.display = 'block';
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function findNearby(lat, lon, radius) {
+    const latRange = radius * MILES_TO_DEG;
+    const lonRange = radius * MILES_TO_DEG / Math.cos(lat * DEG_TO_RAD);
+    const minLat = lat - latRange, maxLat = lat + latRange;
+    const minLon = lon - lonRange, maxLon = lon + lonRange;
+
+    const results = [];
+    for (let i = 0; i < damData.length; i++) {
+        const d = damData[i];
+        if (d[I_LAT] < minLat || d[I_LAT] > maxLat || d[I_LON] < minLon || d[I_LON] > maxLon) continue;
+        const dist = haversine(lat, lon, d[I_LAT], d[I_LON]);
+        if (dist <= radius) {
+            results.push({ idx: i, dist: dist });
+        }
+    }
+
+    // Sort: high-hazard first, then by distance
+    const hazardOrder = {'H':0,'S':1,'L':2,'U':3};
+    results.sort((a, b) => {
+        const ha = hazardOrder[damData[a.idx][I_HAZ]] ?? 9;
+        const hb = hazardOrder[damData[b.idx][I_HAZ]] ?? 9;
+        if (ha !== hb) return ha - hb;
+        return a.dist - b.dist;
+    });
+
+    return results;
+}
+
+function hazardBadge(code) {
+    const label = HAZARD_LABELS[code] || 'Unknown';
+    const cls = code === 'H' ? 'badge-danger' : code === 'S' ? 'badge-warning' : code === 'L' ? 'badge-ok' : 'badge-neutral';
+    return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function conditionBadge(code) {
+    const label = CONDITION_LABELS[code] || 'Not Rated';
+    const cls = code === 'U' ? 'badge-condition-unsat' : code === 'P' ? 'badge-condition-poor' : code === 'F' ? 'badge-condition-fair' : code === 'S' ? 'badge-condition-sat' : 'badge-neutral';
+    return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function hazardClass(code) {
+    return code === 'H' ? 'hazard-high' : code === 'S' ? 'hazard-sig' : code === 'L' ? 'hazard-low' : 'hazard-unk';
+}
+
+function fmtNum(n) {
+    return n != null ? n.toLocaleString() : '--';
+}
+
+function renderResults(results, loc) {
+    const el = document.getElementById('results');
+    document.getElementById('natStats').classList.remove('visible');
+
+    if (results.length === 0) {
+        el.innerHTML = `
+            <div class="stats-bar">
+                <div class="stat-item" style="grid-column: 1/-1">
+                    <div class="stat-value">No dams found</div>
+                    <div class="stat-label">within ${radiusMiles} miles</div>
+                </div>
+            </div>
+            <p style="color:#888;text-align:center;font-size:0.85rem">Try increasing the search radius or searching a different location.</p>`;
+        return;
+    }
+
+    // Summary stats
+    let highCount = 0, sigCount = 0, poorCount = 0, unsatCount = 0;
+    for (const r of results) {
+        const d = damData[r.idx];
+        if (d[I_HAZ] === 'H') highCount++;
+        if (d[I_HAZ] === 'S') sigCount++;
+        if (d[I_COND] === 'P') poorCount++;
+        if (d[I_COND] === 'U') unsatCount++;
+    }
+
+    const closestHigh = results.find(r => damData[r.idx][I_HAZ] === 'H');
+
+    let summaryHtml = '';
+    if (highCount > 0) {
+        summaryHtml = `<span class="results-summary">${highCount} high-hazard dam${highCount>1?'s':''} within ${radiusMiles} miles${closestHigh ? ` (nearest: ${closestHigh.dist.toFixed(1)} mi)` : ''}</span>`;
+    }
+
+    let html = `
+        <div class="stats-bar">
+            <div class="stat-item">
+                <div class="stat-value">${results.length}</div>
+                <div class="stat-label">Dams Found</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" style="color:#ff5252">${highCount}</div>
+                <div class="stat-label">High Hazard</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" style="color:#ff9800">${sigCount}</div>
+                <div class="stat-label">Significant Hazard</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" style="color:${poorCount+unsatCount > 0 ? '#ff5252' : '#888'}">${poorCount + unsatCount}</div>
+                <div class="stat-label">Poor/Unsatisfactory</div>
+            </div>
+        </div>
+        <div class="results-header">
+            <span class="result-count">${results.length} dam${results.length>1?'s':''} within ${radiusMiles} miles &mdash; sorted by hazard level, then distance</span>
+            ${summaryHtml}
+        </div>`;
+
+    const showCount = Math.min(displayCount, results.length);
+    for (let i = 0; i < showCount; i++) {
+        const r = results[i];
+        const d = damData[r.idx];
+        const hClass = hazardClass(d[I_HAZ]);
+
+        html += `
+        <div class="dam-card ${hClass}" onclick="toggleDetail(this, '${d[I_ID]}')">
+            <div class="dam-header">
+                <span class="dam-name">${escHtml(d[I_NAME])}</span>
+                <span class="dam-distance">${r.dist.toFixed(1)} mi</span>
+            </div>
+            <div class="dam-meta">
+                <span>${hazardBadge(d[I_HAZ])}</span>
+                <span>${conditionBadge(d[I_COND])}</span>
+                ${d[I_HT] ? `<span>${fmtNum(d[I_HT])} ft tall</span>` : ''}
+                ${d[I_STOR] ? `<span>${fmtNum(d[I_STOR])} acre-ft</span>` : ''}
+                <span>${d[I_STATE]}</span>
+            </div>
+            <div class="dam-detail" id="detail-${d[I_ID]}"></div>
+        </div>`;
+    }
+
+    if (showCount < results.length) {
+        html += `<button class="load-more-btn" onclick="showMore()">Show ${Math.min(50, results.length - showCount)} more dams (${results.length - showCount} remaining)</button>`;
+    }
+
+    el.innerHTML = html;
+}
+
+function showMore() {
+    displayCount += 50;
+    renderResults(currentResults, null);
+}
+
+function md5Hex2(str) {
+    // Simple hash to get 2-char hex shard key matching Python's hashlib.md5
+    // We'll fetch the shard on demand
+    let h = 0;
+    for (let i = 0; i < str.length; i++) {
+        h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    }
+    // This won't match Python MD5 — we need to fetch shard by trying
+    // Instead, let's precompute in the page or use a different approach
+    return null;
+}
+
+async function toggleDetail(card, nidId) {
+    card.classList.toggle('expanded');
+    const detailEl = document.getElementById('detail-' + nidId);
+
+    if (detailEl.dataset.loaded) return;
+
+    // Find the shard
+    if (detailCache[nidId]) {
+        renderDetail(detailEl, detailCache[nidId]);
+        return;
+    }
+
+    detailEl.innerHTML = '<div style="color:#666;font-size:0.82rem;padding:4px 0"><span class="spinner"></span> Loading details...</div>';
+
+    // We need to find the right shard. Use MD5 hash.
+    // Since we can't compute MD5 in JS without a library, encode the shard key lookup differently.
+    // Let's use a 256-shard brute approach: try the hash.
+    // Actually, let's just include a tiny MD5 implementation.
+    const hash = md5(nidId);
+    const shard = hash.substring(0, 2);
+
+    try {
+        const resp = await fetch(`data/d/${shard}.json`);
+        const data = await resp.json();
+        // Cache all entries from this shard
+        for (const [id, detail] of Object.entries(data)) {
+            detailCache[id] = detail;
+        }
+        if (data[nidId]) {
+            renderDetail(detailEl, data[nidId]);
+        } else {
+            detailEl.innerHTML = '<div style="color:#666;font-size:0.82rem">Details not available.</div>';
+        }
+    } catch(e) {
+        detailEl.innerHTML = '<div style="color:#666;font-size:0.82rem">Failed to load details.</div>';
+    }
+}
+
+function renderDetail(el, d) {
+    el.dataset.loaded = '1';
+
+    const rows = [];
+    const addRow = (label, val, cls) => {
+        if (val != null && val !== '') rows.push(`<div class="detail-row"><span class="detail-label">${label}</span><span class="detail-value${cls?' '+cls:''}">${val}</span></div>`);
+    };
+
+    addRow('NID ID', d.id);
+    addRow('Hazard Potential', d.hazard, d.hazard === 'High' ? 'danger-val' : d.hazard === 'Significant' ? 'warning-val' : '');
+    addRow('Condition', d.condition, (d.condition === 'Poor' || d.condition === 'Unsatisfactory') ? 'danger-val' : d.condition === 'Fair' ? 'warning-val' : '');
+    if (d.condition_date) addRow('Condition Date', d.condition_date);
+    addRow('Primary Purpose', d.purpose);
+    if (d.purposes && d.purposes !== d.purpose) addRow('All Purposes', d.purposes);
+    addRow('Dam Type', d.dam_type);
+    if (d.height) addRow('Height', fmtNum(d.height) + ' ft');
+    if (d.dam_length) addRow('Length', fmtNum(d.dam_length) + ' ft');
+    if (d.storage) addRow('NID Storage', fmtNum(d.storage) + ' acre-ft');
+    if (d.max_storage && d.max_storage !== d.storage) addRow('Max Storage', fmtNum(d.max_storage) + ' acre-ft');
+    if (d.surface_area) addRow('Surface Area', fmtNum(d.surface_area) + ' acres');
+    if (d.drainage_area) addRow('Drainage Area', fmtNum(d.drainage_area) + ' sq mi');
+    if (d.max_discharge) addRow('Max Discharge', fmtNum(d.max_discharge) + ' cfs');
+    if (d.year_completed) addRow('Year Completed', d.year_completed);
+    if (d.years_modified) addRow('Years Modified', d.years_modified);
+    addRow('Owner', d.owner);
+    addRow('Owner Type', d.owner_type);
+    if (d.river) addRow('River/Stream', d.river);
+    addRow('Location', [d.city, d.county, d.state].filter(Boolean).join(', '));
+    if (d.last_inspection) addRow('Last Inspection', d.last_inspection);
+    if (d.inspection_freq) addRow('Inspection Frequency', d.inspection_freq);
+    if (d.eap_prepared) addRow('Emergency Action Plan', d.eap_prepared === 'Yes' ? '<span class="ok-val">Yes</span>' : d.eap_prepared);
+    if (d.spillway_type) addRow('Spillway Type', d.spillway_type);
+    addRow('Status', d.status);
+    if (d.fed_regulated) addRow('Federally Regulated', d.fed_regulated);
+    if (d.state_regulated) addRow('State Regulated', d.state_regulated);
+    if (d.data_updated) addRow('Data Last Updated', d.data_updated);
+
+    let links = '';
+    if (d.website) {
+        links = `<div style="margin-top:8px"><a href="${escAttr(d.website)}" target="_blank" style="color:#42a5f5;font-size:0.82rem">Dam website</a></div>`;
+    }
+    links += `<div style="margin-top:4px"><a href="https://nid.sec.usace.army.mil/#/dams/system/${d.id}/summary" target="_blank" style="color:#42a5f5;font-size:0.82rem">View on NID</a></div>`;
+    if (d.lat && d.lon) {
+        links += `<div style="margin-top:4px"><a href="https://www.google.com/maps?q=${d.lat},${d.lon}" target="_blank" style="color:#42a5f5;font-size:0.82rem">View on Google Maps</a></div>`;
+    }
+
+    el.innerHTML = `<div class="detail-grid">${rows.join('')}</div>${links}`;
+}
+
+function escHtml(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+}
+
+function escAttr(s) {
+    return s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Minimal MD5 implementation (for shard key computation)
+function md5(string) {
+    function rotl(v,s){return(v<<s)|(v>>>(32-s));}
+    function toHex(n){var s="";for(var i=0;i<4;i++)s+=("0"+((n>>>(i*8))&255).toString(16)).slice(-2);return s;}
+    function addU(x,y){return((x&0x7FFFFFFF)+(y&0x7FFFFFFF))^(x&0x80000000)^(y&0x80000000);}
+
+    var msg = unescape(encodeURIComponent(string));
+    var msgLen = msg.length;
+    var words = [];
+    for (var i = 0; i < msgLen; i += 4) {
+        words.push(
+            (msg.charCodeAt(i)) |
+            ((i+1<msgLen?msg.charCodeAt(i+1):0) << 8) |
+            ((i+2<msgLen?msg.charCodeAt(i+2):0) << 16) |
+            ((i+3<msgLen?msg.charCodeAt(i+3):0) << 24)
+        );
+    }
+
+    var bitLen = msgLen * 8;
+    words.push(0x80 | (0)); // This is wrong for alignment, let me use proper padding
+
+    // Proper MD5 padding
+    var bytes = [];
+    for (var i = 0; i < msgLen; i++) bytes.push(msg.charCodeAt(i));
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    // Append length in bits as 64-bit LE
+    var bl = msgLen * 8;
+    bytes.push(bl & 0xff, (bl >>> 8) & 0xff, (bl >>> 16) & 0xff, (bl >>> 24) & 0xff, 0, 0, 0, 0);
+
+    words = [];
+    for (var i = 0; i < bytes.length; i += 4) {
+        words.push(bytes[i] | (bytes[i+1] << 8) | (bytes[i+2] << 16) | (bytes[i+3] << 24));
+    }
+
+    var a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;
+    var S=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+           5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+           4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+           6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+    var K=[0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,
+           0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,
+           0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,
+           0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,
+           0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,
+           0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,
+           0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,
+           0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391];
+
+    for (var chunk = 0; chunk < words.length; chunk += 16) {
+        var M = words.slice(chunk, chunk + 16);
+        var A=a0, B=b0, C=c0, D=d0;
+        for (var i = 0; i < 64; i++) {
+            var F, g;
+            if (i < 16) { F = (B & C) | ((~B) & D); g = i; }
+            else if (i < 32) { F = (D & B) | ((~D) & C); g = (5*i + 1) % 16; }
+            else if (i < 48) { F = B ^ C ^ D; g = (3*i + 5) % 16; }
+            else { F = C ^ (B | (~D)); g = (7*i) % 16; }
+            F = (F + A + K[i] + M[g]) | 0;
+            A = D; D = C; C = B; B = (B + rotl(F, S[i])) | 0;
+        }
+        a0 = (a0 + A) | 0;
+        b0 = (b0 + B) | 0;
+        c0 = (c0 + C) | 0;
+        d0 = (d0 + D) | 0;
+    }
+    return toHex(a0) + toHex(b0) + toHex(c0) + toHex(d0);
+}
+
+// Init
+document.getElementById('addressInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') doSearch();
+});
+
+// Pre-load data
+loadData();
+</script>
+</body>
+</html>
